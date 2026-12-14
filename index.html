@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>住宅ローン返済シミュレータ</title>
+<meta name="claude:search" content="変動金利の住宅ローン2本（ミックス・ペア型）を、残高・残り回数・金利から月ごとに計算する返済シミュレータ。5年ルールと125%ルール、金利上昇シナリオ、繰上返済（期間短縮型・返済額軽減型）を入れて、完済時期と元本・利息の内訳、残高の推移を表とグラフで確認できる。ローン計算機、返済予定表の試算ツール。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;600&family=Noto+Sans+JP:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--card:light-dark(#ffffff,#0c3242);--line:light-dark(#b9d9e4,#1d4a5c);--mute:light-dark(#3d5f6c,#9fc3cf);--hot:#ff2e7e;--sup:light-dark(#2f86a8,#6fc3e2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk","Noto Sans JP",sans-serif;font-weight:600}
+pre,.scroll{overflow-x:auto}
+button,input,select{font:inherit;font-size:16px;color:var(--ink)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:22px 0 10px}
+header h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px}
+header p{margin:0;color:var(--mute);max-width:70ch}
+</style>
+<header class="wrap">
+  <h1>住宅ローン返済シミュレータ</h1>
+  <p>変動金利のローン2本を月ごとに計算します。金利が上がったとき、繰上返済したときに、完済時期と利息がどう変わるかを確認できます。</p>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:20px;align-items:start;padding-bottom:28px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:19px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,150px);align-items:center;gap:8px;margin:7px 0;font-size:14px}
+label input,label select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);text-align:right}
+label select{text-align:left}
+label.chk{grid-template-columns:auto minmax(0,1fr);cursor:pointer}
+label.chk input{width:22px;height:22px;min-height:0;accent-color:var(--hot)}
+.hint{font-size:13px;color:var(--mute);margin:2px 0 6px}
+details.pp{border-top:1px solid var(--line);margin-top:10px;padding-top:6px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;font-size:15px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}
+.btn{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:14px}
+.btn.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sample{font-size:13px;color:var(--mute)}
+</style>
+<main class="wrap grid">
+<section id="inputs" aria-label="入力">
+  <div class="card">
+    <h2>計算の開始月</h2>
+    <label>次回の返済月<input id="g_start" type="month" value="2027-01"></label>
+    <p class="sample">最初に入っている金額はサンプルです。返済予定表の数字に置き換えてください。入力内容はこのブラウザに保存されます。</p>
+  </div>
+
+  <div class="card" data-loan="a">
+    <h2><span class="dot" style="background:var(--ink)"></span><input id="a_name" value="ローンA" aria-label="ローンの名前" style="border:0;background:none;font:inherit;width:100%"></h2>
+    <label>今の残高（円）<input id="a_bal" type="number" inputmode="numeric" step="1000" value="18000000"></label>
+    <label>残りの返済回数（月）<input id="a_mon" type="number" inputmode="numeric" value="240"></label>
+    <label>今の金利（年%）<input id="a_rate" type="number" inputmode="decimal" step="0.001" value="0.875"></label>
+    <label>今の毎月返済額（円）<input id="a_pay" type="number" inputmode="numeric" placeholder="空欄なら自動計算"></label>
+    <label class="chk"><input id="a_rule" type="checkbox" checked>5年ルール・125%ルールあり</label>
+    <label>次の返済額見直しまで（月）<input id="a_rev" type="number" inputmode="numeric" value="30"></label>
+    <details class="pp"><summary>繰上返済を試す</summary>
+      <label>金額（円）<input id="a_ppAmt" type="number" inputmode="numeric" step="10000" value="0"></label>
+      <label>何か月後に<input id="a_ppAt" type="number" inputmode="numeric" value="12"></label>
+      <label>方式<select id="a_ppType"><option value="short">期間短縮型</option><option value="reduce">返済額軽減型</option></select></label>
+    </details>
+  </div>
+
+  <div class="card" data-loan="b">
+    <h2><span class="dot" style="background:var(--hot)"></span><input id="b_name" value="ローンB" aria-label="ローンの名前" style="border:0;background:none;font:inherit;width:100%"></h2>
+    <label>今の残高（円）<input id="b_bal" type="number" inputmode="numeric" step="1000" value="9500000"></label>
+    <label>残りの返済回数（月）<input id="b_mon" type="number" inputmode="numeric" value="186"></label>
+    <label>今の金利（年%）<input id="b_rate" type="number" inputmode="decimal" step="0.001" value="0.875"></label>
+    <label>今の毎月返済額（円）<input id="b_pay" type="number" inputmode="numeric" placeholder="空欄なら自動計算"></label>
+    <label class="chk"><input id="b_rule" type="checkbox" checked>5年ルール・125%ルールあり</label>
+    <label>次の返済額見直しまで（月）<input id="b_rev" type="number" inputmode="numeric" value="30"></label>
+    <details class="pp"><summary>繰上返済を試す</summary>
+      <label>金額（円）<input id="b_ppAmt" type="number" inputmode="numeric" step="10000" value="0"></label>
+      <label>何か月後に<input id="b_ppAt" type="number" inputmode="numeric" value="12"></label>
+      <label>方式<select id="b_ppType"><option value="short">期間短縮型</option><option value="reduce">返済額軽減型</option></select></label>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>金利シナリオ</h2>
+    <div class="presets" id="presets">
+      <button class="btn" data-p="0,0,0">据え置き</button>
+      <button class="btn" data-p="6,0.25,8">じわじわ上昇</button>
+      <button class="btn" data-p="6,1,3">急上昇</button>
+    </div>
+    <label>上昇が始まるまで（月）<input id="s_start" type="number" inputmode="numeric" value="6"></label>
+    <label>1年あたりの上昇幅（%）<input id="s_step" type="number" inputmode="decimal" step="0.05" value="0.25"></label>
+    <label>上昇が続く年数<input id="s_years" type="number" inputmode="numeric" value="8"></label>
+    <p class="hint">金利は半年ごとに、上昇幅の半分ずつ上がるものとして計算します。2本とも同じ幅で動きます。</p>
+  </div>
+</section>
+
+<style>
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.fig{background:var(--card);border-radius:14px;padding:12px 14px}
+.fig .k{font-size:13px;color:var(--mute)}
+.fig .v{font-size:clamp(22px,2.6vw,30px);line-height:1.15}
+.fig .s{font-size:13px;color:var(--mute)}
+.fig.hot .v{color:var(--hot)}
+.alert{background:var(--hot);color:#fff;border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:15px}
+.alert:empty{display:none}
+#chart{width:100%;height:280px;display:block}
+.keys{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin:0 0 6px}
+.keys i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+</style>
+<section id="out" aria-label="結果">
+  <div class="tabs" id="tabs">
+    <button class="btn on" data-v="all">合計</button>
+    <button class="btn" data-v="a" id="tab_a">ローンA</button>
+    <button class="btn" data-v="b" id="tab_b">ローンB</button>
+  </div>
+  <div class="alert" id="alert"></div>
+  <div class="figs" id="figs"></div>
+  <div class="card">
+    <h2>残高の推移</h2>
+    <div class="keys" id="keys"></div>
+    <svg id="chart" role="img" aria-label="残高の推移グラフ"></svg>
+  </div>
+
+<style>
+.yr{display:grid;grid-template-columns:52px minmax(0,1fr) 92px;gap:8px;align-items:center;font-size:13px;padding:3px 0}
+.bar{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--bg)}
+.bar span{display:block;height:100%}
+.yr .amt{text-align:right;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{position:sticky;top:0;background:var(--card);font-weight:600}
+.tbl{max-height:520px;overflow:auto}
+tr.mark td{color:var(--hot);font-weight:600}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.row h2{margin:0}
+</style>
+  <div class="card">
+    <h2>年ごとの支払い（<span style="color:var(--sup)">元本</span>・<span style="color:var(--hot)">利息</span>・<span style="opacity:.6">繰上返済</span>）</h2>
+    <div id="years"></div>
+  </div>
+  <div class="card">
+    <div class="row"><h2>返済予定表</h2>
+      <label class="chk" style="margin:0"><input id="monthly" type="checkbox">月ごとに表示</label></div>
+    <div class="tbl scroll"><table><thead><tr><th>時期</th><th>金利</th><th>返済額</th><th>元本</th><th>利息</th><th>繰上返済</th><th>残高</th></tr></thead><tbody id="tbody"></tbody></table></div>
+    <p class="hint">赤い行は、返済額の見直し・繰上返済・最終回の一括清算がある月です。利息は円未満切り捨てで計算しています。銀行の予定表と数円ずれることがあります。</p>
+  </div>
+
+<style>
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);padding:8px}
+</style>
+  <div class="card">
+    <h2>設定の保存・読み込み</h2>
+    <p class="hint">入力はこのブラウザに自動で保存されます。ほかの端末で使うときは、コピーした設定を貼り付けて読み込んでください。</p>
+    <div class="tools"><button class="btn" id="copy">設定をコピー</button><button class="btn" id="load">貼り付けた設定を読み込む</button><button class="btn" id="reset">サンプルに戻す</button></div>
+    <textarea id="json" aria-label="設定のJSON" placeholder="ここに設定を貼り付け"></textarea>
+  </div>
+</section>
+</main>
+
+<script src="js/loan-engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
