@@ -153,7 +153,34 @@ tr.mark td{color:var(--hot);font-weight:600}
     <div class="row"><h2>返済予定表</h2>
       <label class="chk" style="margin:0"><input id="monthly" type="checkbox">月ごとに表示</label></div>
     <div class="tbl scroll"><table><thead><tr><th>時期</th><th>金利</th><th>返済額</th><th>元本</th><th>利息</th><th>繰上返済</th><th>残高</th></tr></thead><tbody id="tbody"></tbody></table></div>
-    <p class="hint">赤い行は、返済額の見直し・繰上返済・最終回の一括清算がある月です。利息は円未満切り捨てで計算しています。銀行の予定表と数円ずれることがあります。</p>
+    <p class="hint">赤い行は、返済額の見直し・繰上返済・最終回の一括清算がある月です。利息は円未満切り捨てで計算しています。銀行の予定表と数円ずれることがあります。下の「答え合わせ」で原因を確かめられます。</p>
+  </div>
+
+<style>
+#recon textarea{min-height:120px}
+.rmsg{font-size:14px;margin:8px 0}
+.rmsg:empty{display:none}
+.find{margin:10px 0;padding:0;list-style:none;display:grid;gap:8px}
+.find li{background:var(--bg);border-radius:10px;padding:8px 12px;font-size:14px;border-left:4px solid var(--sup)}
+.find li.hot{border-left-color:var(--hot)}
+.find b{display:block;font-size:15px}
+#rtbl td{vertical-align:top}
+#rtbl .d{font-size:12px;color:var(--mute)}
+#rtbl .d em{font-style:normal;color:var(--hot);font-weight:600}
+#rtbl td.why{text-align:left;white-space:normal;min-width:11em;font-size:13px}
+#rtbl tr.bad td.why{color:var(--hot);font-weight:600}
+</style>
+  <div class="card" id="recon">
+    <h2>答え合わせ（銀行の返済予定表と比べる）</h2>
+    <p class="hint">返済予定表を数か月分入れると、シミュレータの計算と並べて差を表示し、差の原因（利息の端数処理・金利の適用月のずれなど）を判定します。1行に1か月、<b>年月・返済額・元本・利息・残高</b>をスペース・タブ・カンマで区切って入力してください。表計算ソフトやPDFからそのまま貼り付けても読み取れます。</p>
+    <label>比べるローン<select id="r_loan"><option value="a">ローンA</option><option value="b">ローンB</option></select></label>
+    <label>シミュレータ側の金利<select id="r_sc"><option value="flat">今の金利のまま</option><option value="sc">シナリオどおり</option></select></label>
+    <p class="hint">銀行の予定表は、ふつう今の金利が続く前提で作られています。金利が変わった後の予定表と比べるときは「シナリオどおり」にして、金利シナリオを合わせてください。</p>
+    <textarea id="r_text" aria-label="返済予定表の数字" placeholder="2027/01 81,782 68,657 13,125 17,931,343&#10;2027/02 81,782 68,707 13,075 17,862,636"></textarea>
+    <div class="rmsg" id="r_msg"></div>
+    <ul class="find" id="r_find"></ul>
+    <div class="tbl scroll" id="r_tblwrap" hidden><table id="rtbl"><thead><tr><th>年月</th><th>返済額</th><th>元本</th><th>利息</th><th>残高</th><th style="text-align:left">判定</th></tr></thead><tbody id="r_tbody"></tbody></table></div>
+    <p class="hint">上段が予定表の数字、下段がシミュレータの計算と差（予定表−計算）です。各月の利息は、予定表自身の返済前残高（残高＋元本）で検算しているので、前の月までのずれに引きずられずに原因を判定できます。</p>
   </div>
 
 <style>

@@ -1,13 +1,13 @@
 'use strict';
 {
-const { sim, combine } = window.LoanEngine;
+const { sim, combine, parseSchedule, reconcile } = window.LoanEngine;
 const $=id=>document.getElementById(id);
 const fmt=n=>Math.round(n).toLocaleString('ja-JP');
 const yen=n=>fmt(n)+'円';
 const man=n=>(n/10000).toLocaleString('ja-JP',{maximumFractionDigits:1})+'万円';
 const P=['a','b'];
 const F=['name','bal','mon','rate','pay','rule','rev','ppAmt','ppAt','ppType'];
-const G=['g_start','s_start','s_step','s_years'];
+const G=['g_start','s_start','s_step','s_years','r_loan','r_sc','r_text'];
 const KEY='mtgsim-v1';
 let view='all';
 const defaults={};
@@ -19,7 +19,7 @@ function readSc(){return{start:Math.max(0,Math.round(num('s_start'))),step:num('
 
 
 
-function ym(m){const[y0,m0]=($('g_start').value||'2027-01').split('-').map(Number);const k=m0-1+m;return{y:y0+Math.floor(k/12),mo:k%12+1}}
+function ym(m){const[y0,m0]=($('g_start').value||'2027-01').split('-').map(Number);const k=m0-1+m;return{y:y0+Math.floor(k/12),mo:(k%12+12)%12+1}}
 function label(m){const d=ym(m);return d.y+'年'+d.mo+'月'}
 
 
@@ -29,7 +29,8 @@ function run(){
   $('tab_a').textContent=La.name;$('tab_b').textContent=Lb.name;
   const a=sim(La,sc),b=sim(Lb,sc),a0=sim(La,flat),b0=sim(Lb,flat);
   R={a,b,all:combine(a,b),base:{a:a0,b:b0,all:combine(a0,b0)},names:{a:La.name,b:Lb.name}};
-  save();render();
+  $('r_loan').options[0].textContent=La.name;$('r_loan').options[1].textContent=Lb.name;
+  save();render();recon();
 }
 
 function render(){
@@ -65,6 +66,57 @@ function table(s){
     html=[...Y].map(([y,o])=>`<tr class="${o.mark?'mark':''}"><td>${y}年</td><td>${o.rate==null?'—':o.rate.toFixed(3)+'%'}</td><td>${fmt(o.pay)}</td><td>${fmt(o.prin)}</td><td>${fmt(o.int)}</td><td>${o.pre?fmt(o.pre):''}</td><td>${fmt(o.bal)}</td></tr>`).join('')}
   $('tbody').innerHTML=html;
 }
+
+/* 答え合わせ */
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const sgn=n=>(n>0?'+':n<0?'−':'')+fmt(Math.abs(n))+'円';
+const HOWJ={round:'四捨五入',ceil:'切り上げ',floor:'切り捨て'};
+const late=k=>Math.abs(k)+'か月'+(k<0?'遅れて':'早く');
+function why(c){
+  switch(c.type){
+    case 'round':return c.how.length?'利息の端数処理（'+HOWJ[c.how[0]]+'）':'利息の1円差（端数処理など）';
+    case 'shift':return '金利の適用月のずれ（'+late(c.k)+'適用）';
+    case 'rate':return '金利の違い（予定表から逆算 '+c.implied+'%）';
+    case 'pay':return '返済額の違い';
+    case 'carry':return '前の月までの残高差の持ち越し';
+    case 'gap':return '予定表の残高が前の月とつながらない';
+    case 'sum':return '予定表の返済額が元本＋利息と合わない';
+    case 'out':return 'シミュレータの計算期間外';
+  }
+}
+function recon(){
+  const p=$('r_loan').value==='b'?'b':'a',L=readLoan(p),useSc=$('r_sc').value==='sc';
+  const sc=useSc?readSc():{start:0,step:0,years:0};
+  const {rows,errors}=parseSchedule($('r_text').value);
+  const [y0,m0]=($('g_start').value||'2027-01').split('-').map(Number);
+  const act=rows.map(r=>({m:(r.y-y0)*12+r.mo-m0,pay:r.pay,prin:r.prin,int:r.int,bal:r.bal}));
+  $('r_msg').textContent=errors.length?errors.join('・')+'行目を読み取れませんでした（年月と、返済額・元本・利息・残高の4つの金額が必要です）。':'';
+  if(!act.length){$('r_find').innerHTML='';$('r_tbody').innerHTML='';$('r_tblwrap').hidden=true;return}
+  const {rows:out,summary:S}=reconcile(L,sc,act);
+  const F=[];const add=(title,body,hot)=>F.push(`<li class="${hot?'hot':''}"><b>${title}</b>${body}</li>`);
+  if(S.out)add(S.out+'か月分がシミュレータの計算期間外です','「次回の返済月」（いまは'+label(0)+'）と、予定表の年月を確認してください。',true);
+  if(S.inRange&&S.ok===S.inRange)add('すべて一致しました',S.ok+'か月分の返済額・元本・利息・残高が、1円単位でシミュレータと同じです。');
+  if(S.rate)add('金利が違います','予定表から逆算した金利は '+S.rates.map(r=>r+'%').join('・')+' で、シミュレータの金利と違います。「今の金利」'+(useSc?'や金利シナリオ':'')+'を確認してください。',true);
+  if(S.shift){
+    const k=S.shiftK,st=readSc().start-k;
+    add('金利の適用月がずれています','予定表では、新しい金利がシミュレータより'+late(k)+'適用されています（'+S.shift+'か月で検出）。銀行の金利見直し日と、新金利が反映される返済月の関係によるものです。'+(useSc&&st>=0?'金利シナリオの「上昇が始まるまで（月）」を'+st+'にすると合います。':''),true);
+  }
+  if(S.round){
+    if(S.bankHow&&S.bankHow!=='floor')add('利息の端数処理が違います','予定表は利息の円未満を<b style="display:inline">'+HOWJ[S.bankHow]+'</b>しているようです（シミュレータは切り捨て）。差は1か月あたり1円以内で、総支払額への影響はわずかです。');
+    else add('利息が1円ずれる月があります','端数処理や日割り計算の違いと考えられます。総支払額への影響はわずかです。');
+  }
+  if(S.pay.length){const x=S.pay[0];add('毎月の返済額が違います','予定表 '+yen(x.actual)+'、シミュレータ '+yen(x.sim)+'。'+(L.pay>0?'「今の毎月返済額」の入力を確認してください。':'「今の毎月返済額」に予定表の金額を入れると合います（空欄のときは残高・回数・金利から計算しています）。'),true)}
+  if(S.startDiff)add('最初の月の残高が違います','比べ始めた'+label(S.startM)+'の返済前の残高が '+sgn(S.startDiff)+' ずれています（予定表−計算）。'+(S.startM===0?'「今の残高」を確認してください。':'それより前の月の差が積み重なったものです。')+'以降の月の差は、この持ち越しによるものを含みます。',true);
+  if(S.gap)add('予定表の残高がつながらない月があります','前の月の残高から元本を引いても、その月の残高になりません。繰上返済があったか、入力の誤りがないか確認してください。',true);
+  if(S.sum)add('返済額が元本＋利息と合わない行があります','列の順番（返済額・元本・利息・残高）が正しいか確認してください。',true);
+  if(S.inRange&&S.ok<S.inRange)add('差のまとめ','入力した期間の利息の差は合計 '+sgn(S.intDiff)+(S.balDiff!=null?'、最後の月の残高の差は '+sgn(S.balDiff):'')+'（予定表−計算）です。');
+  $('r_find').innerHTML=F.join('');
+  const cell=(r,f)=>{const v=r[f];if(v==null)return '<td>—</td>';if(!r.sim)return `<td>${fmt(v)}</td>`;const d=r.diff[f];
+    return `<td>${fmt(v)}<div class="d">${d?'計算 '+fmt(r.sim[f])+' <em>'+(d>0?'+':'−')+fmt(Math.abs(d))+'</em>':'一致'}</div></td>`};
+  $('r_tbody').innerHTML=out.map(r=>`<tr class="${r.ok?'':'bad'}"><td>${label(r.m)}</td>${cell(r,'pay')}${cell(r,'prin')}${cell(r,'int')}${cell(r,'bal')}<td class="why">${r.ok?'一致':esc(r.causes.map(why).join('・'))}</td></tr>`).join('');
+  $('r_tblwrap').hidden=false;
+}
+$('recon').addEventListener('input',()=>{save();recon()});
 
 const svg=$('chart');
 function drawChart(){
