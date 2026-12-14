@@ -16,10 +16,25 @@
 
 `index.html` をブラウザで開くか、GitHub Pages で公開して使います。ビルドは不要です。
 
+公開先: https://ossannote2025.github.io/mortgage-simulator/
+
+### アプリとして使う（PWA）
+
+GitHub Pages で開くと、ホーム画面に追加してアプリのように使えます。一度開けば、電波がなくても動きます。
+
+- iPhone（Safari）: 共有ボタン →「ホーム画面に追加」
+- Android（Chrome）: メニュー →「アプリをインストール」または「ホーム画面に追加」
+- パソコン（Chrome・Edge）: アドレスバー右側のインストールボタン
+
+更新は、ネットにつながっているときに開けば自動で反映されます。画面のファイルを変えたときは `sw.js` の `VERSION` を上げてください。
+
 ## 構成
 
 ```
 index.html            画面（HTML と CSS）
+manifest.webmanifest  PWA の設定（名前・アイコン・表示方法）
+sw.js                 サービスワーカー（オフライン対応）
+icons/                アプリのアイコン
 js/loan-engine.js     計算エンジン（画面に依存しない。テスト対象）
 js/app.js             入力の読み取り・描画・保存
 tests/                計算エンジンのテスト（node --test）
