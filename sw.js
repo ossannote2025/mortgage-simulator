@@ -1,6 +1,6 @@
 // オフラインで使えるようにするサービスワーカー。
 // 画面のファイルを更新したら VERSION を上げる（古いキャッシュが消える）。
-const VERSION = 'mtgsim-2026-12-15c';
+const VERSION = 'mtgsim-2026-12-15d';
 const SHELL = [
   './',
   './index.html',

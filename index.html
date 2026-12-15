@@ -112,6 +112,9 @@ details.pp>summary svg{flex:none;width:16px;height:16px}
 details.pp[open]>summary .v{display:none}
 details.pp>.ppbody{padding-top:14px}
 .loan:not([data-mode=bank]) .only-bank,.loan[data-mode=bank] .only-count{display:none!important}
+.seg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:4px;border-radius:12px;background:var(--soft)}
+.seg button{min-height:40px;padding:0 6px;border:0;border-radius:9px;background:none;font-size:14px;font-weight:500;color:var(--mute);white-space:nowrap}
+.seg button[aria-checked=true]{background:#fff;color:var(--main);font-weight:700;box-shadow:0 1px 3px rgba(26,36,51,.15)}
 .box input.ym{text-align:left;font-size:16px}
 .info{font-size:13px;line-height:1.7;color:var(--lab);background:var(--soft);border-radius:10px;padding:10px 12px;margin:0 0 4px}
 .info:empty{display:none}
@@ -128,14 +131,14 @@ details.pp>.ppbody{padding-top:14px}
       <h2 id="g_lbl">計算の開始月</h2>
       <span class="mpick"><span class="mtxt" id="g_txt" aria-hidden="true">2027年1月 ▾</span><input id="g_start" type="month" value="2027-01" aria-labelledby="g_lbl"></span>
     </div>
-    <p class="sample">次回の返済がある月です。マイページの項目で入力するときは、返済日から自動で入ります。</p>
+    <p class="sample">次回の返済がある月です。「返済日・最終回で」入力するときは、返済日から自動で入ります。</p>
     <p class="sample" id="g_note" aria-live="polite"></p>
     <p class="sample">初期値はサンプルです。返済予定表やマイページの数字に置き換えてください（このブラウザに保存されます）。</p>
   </div>
 
   <div class="card loan" data-loan="a">
     <div class="lh"><span class="badge" aria-hidden="true">A</span><input id="a_name" class="nm" value="ローンA" aria-label="ローンの名前"><span class="tag">変動・元利均等</span></div>
-    <div class="f"><label class="lb" for="a_mode">入力のしかた</label><div class="box sel"><select id="a_mode"><option value="count">残りの返済回数で入力</option><option value="bank">銀行のマイページの項目で入力</option></select></div></div>
+    <div class="f"><span class="lb" id="a_modeL">入力方法</span><div class="seg" role="radiogroup" aria-labelledby="a_modeL"><button type="button" role="radio" aria-checked="true" data-mode="count">残り回数で</button><button type="button" role="radio" aria-checked="false" data-mode="bank">返済日・最終回で</button></div><select id="a_mode" hidden><option value="count">残り回数で</option><option value="bank">返済日・最終回で</option></select></div>
     <p class="hint only-bank">マイページに出ている数字を、そのまま入れてください。</p>
     <div class="f"><label class="lb" for="a_bal" id="a_balL">今の残高</label><div class="box"><input id="a_bal" class="yen" type="text" inputmode="numeric" autocomplete="off" value="18,000,000"><span class="u">円</span></div></div>
     <div class="f only-bank"><label class="lb" for="a_lend">融資額</label><div class="box opt"><input id="a_lend" class="yen" type="text" inputmode="numeric" autocomplete="off" placeholder="（任意）"><span class="u">円</span></div></div>
@@ -175,7 +178,7 @@ details.pp>.ppbody{padding-top:14px}
     <button type="button" class="fold" id="b_fold" aria-expanded="false" aria-controls="b_body"><span class="badge" aria-hidden="true">B</span><span class="fn" id="b_foldName">ローンB</span><span class="ft">タップして開く ▾</span></button>
     <div id="b_body" hidden>
     <div class="lh"><span class="badge" aria-hidden="true">B</span><input id="b_name" class="nm" value="ローンB" aria-label="ローンの名前"><span class="tag">変動・元利均等</span></div>
-    <div class="f"><label class="lb" for="b_mode">入力のしかた</label><div class="box sel"><select id="b_mode"><option value="count">残りの返済回数で入力</option><option value="bank">銀行のマイページの項目で入力</option></select></div></div>
+    <div class="f"><span class="lb" id="b_modeL">入力方法</span><div class="seg" role="radiogroup" aria-labelledby="b_modeL"><button type="button" role="radio" aria-checked="true" data-mode="count">残り回数で</button><button type="button" role="radio" aria-checked="false" data-mode="bank">返済日・最終回で</button></div><select id="b_mode" hidden><option value="count">残り回数で</option><option value="bank">返済日・最終回で</option></select></div>
     <p class="hint only-bank">マイページに出ている数字を、そのまま入れてください。</p>
     <div class="f"><label class="lb" for="b_bal" id="b_balL">今の残高</label><div class="box"><input id="b_bal" class="yen" type="text" inputmode="numeric" autocomplete="off" value="9,500,000"><span class="u">円</span></div></div>
     <div class="f only-bank"><label class="lb" for="b_lend">融資額</label><div class="box opt"><input id="b_lend" class="yen" type="text" inputmode="numeric" autocomplete="off" placeholder="（任意）"><span class="u">円</span></div></div>
