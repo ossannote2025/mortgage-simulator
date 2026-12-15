@@ -1,12 +1,12 @@
 'use strict';
 {
-const { sim, combine, parseSchedule, reconcile } = window.LoanEngine;
+const { sim, combine, parseSchedule, reconcile, parseYM, addM, nextPayMonth, bonusOffset, fromBank } = window.LoanEngine;
 const $=id=>document.getElementById(id);
 const fmt=n=>Math.round(n).toLocaleString('ja-JP');
 const yen=n=>fmt(n)+'円';
 const man=n=>(n/10000).toLocaleString('ja-JP',{maximumFractionDigits:1})+'万円';
 const P=['a','b'];
-const F=['name','bal','mon','rate','pay','rule','rev','ppAmt','ppAt','ppType'];
+const F=['name','bal','mon','rate','pay','rule','rev','ppAmt','ppAt','ppType','mode','lend','loanDate','lastDate','payDay','bonus','bonusMon'];
 const G=['g_start','s_start','s_step','s_years','r_loan','r_sc','r_text'];
 const KEY='mtgsim-v1';
 let view='all';
@@ -30,12 +30,23 @@ const defaults={};
 [...P.flatMap(p=>F.map(f=>p+'_'+f)),...G].forEach(id=>{const e=$(id);defaults[id]=e.type==='checkbox'?e.checked:raw(e)});
 
 function num(id){const v=parseFloat(raw($(id)));return isFinite(v)?v:0}
-function readLoan(p){return{name:$(p+'_name').value||p.toUpperCase(),bal:num(p+'_bal'),mon:Math.round(num(p+'_mon')),rate:num(p+'_rate'),pay:num(p+'_pay'),rule:$(p+'_rule').checked,rev:Math.max(1,Math.round(num(p+'_rev'))),ppAmt:num(p+'_ppAmt'),ppAt:Math.max(0,Math.round(num(p+'_ppAt'))),ppType:$(p+'_ppType').value}}
+/* 計算の開始月（＝次回の返済月） */
+function startYM(){return parseYM($('g_start').value)||{y:2027,mo:1}}
+const isBank=p=>$(p+'_mode').value==='bank';
+/* マイページの項目（融資日・最終回返済日）から、残りの回数と次の返済額見直しを出す */
+function bankOf(p){return fromBank({loanDate:$(p+'_loanDate').value,lastDate:$(p+'_lastDate').value,lend:num(p+'_lend'),bal:num(p+'_bal')},startYM())}
+function readLoan(p){
+  const K=isBank(p)?bankOf(p):null,ok=K&&K.ok;
+  return{name:$(p+'_name').value||p.toUpperCase(),bal:num(p+'_bal'),
+    mon:ok?K.mon:Math.round(num(p+'_mon')),rate:num(p+'_rate'),pay:num(p+'_pay'),rule:$(p+'_rule').checked,
+    rev:ok?K.rev:Math.max(1,Math.round(num(p+'_rev'))),
+    bonus:num(p+'_bonus'),bonusAt:bonusOffset(startYM().mo,+$(p+'_bonusMon').value||6),
+    ppAmt:num(p+'_ppAmt'),ppAt:Math.max(0,Math.round(num(p+'_ppAt'))),ppType:$(p+'_ppType').value}}
 function readSc(){return{start:Math.max(0,Math.round(num('s_start'))),step:num('s_step'),years:Math.max(0,num('s_years'))}}
 
 
 
-function ym(m){const[y0,m0]=($('g_start').value||'2027-01').split('-').map(Number);const k=m0-1+m;return{y:y0+Math.floor(k/12),mo:(k%12+12)%12+1}}
+function ym(m){return addM(startYM(),m)}
 function label(m){const d=ym(m);return d.y+'年'+d.mo+'月'}
 
 
@@ -52,10 +63,27 @@ function run(){
 /* 入力欄まわりの表示（年月・自動計算の返済額・見直し欄の表示切り替え・開始月） */
 function ui(){
   for(const p of P){
+    const bank=isBank(p),K=bank?bankOf(p):null,ok=K&&K.ok,rule=$(p+'_rule').checked;
+    $(p+'_mode').closest('.loan').dataset.mode=bank?'bank':'count';
+    $(p+'_balL').textContent=bank?'残高':'今の残高';
+    $(p+'_rateL').textContent=bank?'利率':'今の金利';
+    $(p+'_payL').textContent=bank?'次回返済額（毎月）':'今の毎月返済額';
+    $(p+'_bonusL').textContent=bank?'次回返済額（ボーナス）':'ボーナス時の加算額';
     const n=Math.round(num(p+'_mon'));
     $(p+'_monYM').textContent=n>0?'＝'+Math.floor(n/12)+'年'+(n%12)+'ヶ月':'';
     $(p+'_auto').textContent=num(p+'_pay')>0?'':'自動計算：'+fmt(R[p].pay0)+'円／月';
-    $(p+'_revRow').hidden=!$(p+'_rule').checked;
+    const info=[];
+    if(bank&&!ok)info.push('<span class="err">'+K.errors.join('。')+'。</span>いまは「残りの返済回数で入力」の数字で計算しています。');
+    if(ok){
+      const L=K.mon;
+      info.push('残り <b>'+L+'回</b>（'+Math.floor(L/12)+'年'+(L%12)+'ヶ月）・最終回 '+K.last.y+'年'+K.last.mo+'月');
+      info.push(label(0)+'の返済は '+K.no+'回目（初回 '+K.first.y+'年'+K.first.mo+'月・全'+K.total+'回）');
+      if(K.paid!=null)info.push('融資額のうち返済済みの元本 '+yen(K.paid)+'（'+(K.paidRate*100).toFixed(1)+'%）');
+    }
+    if(R[p].bonus0>0)info.push('残高のうちボーナス返済分 約'+man(R[p].bonusBal0)+'、毎月返済分 約'+man(num(p+'_bal')-R[p].bonusBal0));
+    $(p+'_info').innerHTML=info.join('<br>');
+    $(p+'_revRow').hidden=!rule||ok;
+    $(p+'_revInfo').textContent=rule&&ok?'次の返済額見直し：'+K.revYM.y+'年'+K.revYM.mo+'月（'+K.revNo+'回目）から':'';
   }
   $('b_foldName').textContent=R.names.b;
   $('g_txt').textContent=label(0)+' ▾';
@@ -70,7 +98,7 @@ function render(){
     ['残りの総支払額',man(s.total),'繰上返済を含む'],
     ['うち利息',man(s.int),diff>0?'据え置きより +'+man(diff):'金利据え置きの場合',diff>0],
     ['うち元本',man(s.bal0),'今の残高'],
-    ['毎月の返済額',yen(s.pay0),s.maxPay>s.pay0*1.001?'最大 '+yen(s.maxPay):'今の返済額']
+    ['毎月の返済額',yen(s.pay0),(s.maxPay>s.pay0*1.001?'最大 '+yen(s.maxPay):'今の返済額')+(s.bonus0>0?'・ボーナス月 +'+yen(s.bonus0):'')]
   ];
   $('figs').innerHTML=figs.map(f=>`<div class="fig${f[3]?' hot':''}"><div class="k">${f[0]}</div><div class="v num">${f[1]}</div><div class="s">${f[2]}</div></div>`).join('');
   const al=[];
@@ -89,7 +117,7 @@ function years(s){
 
 function table(s){
   const mon=$('monthly').checked;let html='';
-  if(mon){html=s.rows.map(r=>`<tr class="${r.mark?'mark':''}"><td>${label(r.m)}${r.mark?' '+r.mark:''}</td><td>${r.rate==null?'—':r.rate.toFixed(3)+'%'}</td><td>${fmt(r.pay)}</td><td>${fmt(r.prin)}</td><td>${fmt(r.int)}</td><td>${r.pre?fmt(r.pre):''}</td><td>${fmt(r.bal)}</td></tr>`).join('')}
+  if(mon){html=s.rows.map(r=>`<tr class="${r.mark?'mark':''}"><td>${label(r.m)}${r.mark?' '+r.mark:''}${r.bonus>0?'<span class="bm">ボーナス</span>':''}</td><td>${r.rate==null?'—':r.rate.toFixed(3)+'%'}</td><td>${fmt(r.pay)}</td><td>${fmt(r.prin)}</td><td>${fmt(r.int)}</td><td>${r.pre?fmt(r.pre):''}</td><td>${fmt(r.bal)}</td></tr>`).join('')}
   else{const Y=new Map();for(const r of s.rows){const y=ym(r.m).y;const o=Y.get(y)||{pay:0,prin:0,int:0,pre:0,bal:0,rate:r.rate,mark:''};o.pay+=r.pay;o.prin+=r.prin;o.int+=r.int;o.pre+=r.pre;o.bal=r.bal;if(r.rate!=null)o.rate=r.rate;if(r.mark)o.mark=r.mark;Y.set(y,o)}
     html=[...Y].map(([y,o])=>`<tr class="${o.mark?'mark':''}"><td>${y}年</td><td>${o.rate==null?'—':o.rate.toFixed(3)+'%'}</td><td>${fmt(o.pay)}</td><td>${fmt(o.prin)}</td><td>${fmt(o.int)}</td><td>${o.pre?fmt(o.pre):''}</td><td>${fmt(o.bal)}</td></tr>`).join('')}
   $('tbody').innerHTML=html;
@@ -116,12 +144,13 @@ function recon(){
   const p=$('r_loan').value==='b'?'b':'a',L=readLoan(p),useSc=$('r_sc').value==='sc';
   const sc=useSc?readSc():{start:0,step:0,years:0};
   const {rows,errors}=parseSchedule($('r_text').value);
-  const [y0,m0]=($('g_start').value||'2027-01').split('-').map(Number);
+  const {y:y0,mo:m0}=startYM();
   const act=rows.map(r=>({m:(r.y-y0)*12+r.mo-m0,pay:r.pay,prin:r.prin,int:r.int,bal:r.bal}));
   $('r_msg').textContent=errors.length?errors.join('・')+'行目を読み取れませんでした（年月と、返済額・元本・利息・残高の4つの金額が必要です）。':'';
   if(!act.length){$('r_find').innerHTML='';$('r_tbody').innerHTML='';$('r_tblwrap').hidden=true;return}
   const {rows:out,summary:S}=reconcile(L,sc,act);
   const F=[];const add=(title,body,hot)=>F.push(`<li class="${hot?'hot':''}"><b>${title}</b>${body}</li>`);
+  if(L.bonus>0)add('ボーナス返済があるローンです','答え合わせはボーナス返済に対応していません。残高にボーナス返済分が含まれるため、利息の検算が合わないことがあります。',true);
   if(S.out)add(S.out+'か月分がシミュレータの計算期間外です','「計算の開始月」（いまは'+label(0)+'）と、予定表の年月を確認してください。',true);
   if(S.inRange&&S.ok===S.inRange)add('すべて一致しました',S.ok+'か月分の返済額・元本・利息・残高が、1円単位でシミュレータと同じです。');
   if(S.rate)add('金利が違います','予定表から逆算した金利は '+S.rates.map(r=>r+'%').join('・')+' で、シミュレータの金利と違います。「今の金利」'+(useSc?'や金利シナリオ':'')+'を確認してください。',true);
@@ -177,6 +206,20 @@ $('monthly').addEventListener('change',()=>table(R[view]));
 $('copy').addEventListener('click',async()=>{const t=JSON.stringify(collect());$('json').value=t;try{await navigator.clipboard.writeText(t);$('copy').textContent='コピーしました'}catch(e){$('copy').textContent='下の欄からコピーしてください'}setTimeout(()=>$('copy').textContent='設定をコピー',2000)});
 $('load').addEventListener('click',()=>{try{apply(JSON.parse($('json').value));markPreset();run();$('load').textContent='読み込みました'}catch(e){$('load').textContent='読み込めませんでした'}setTimeout(()=>$('load').textContent='貼り付けた設定を読み込む',2000)});
 $('reset').addEventListener('click',()=>{apply(defaults);markPreset();run()});
+
+/* マイページの返済日から、計算の開始月を次回の返済月にする */
+function startFromPayDay(p){
+  if(!isBank(p))return;
+  const d=Math.round(num(p+'_payDay'));if(!(d>=1&&d<=31))return;
+  const t=new Date(),n=nextPayMonth({y:t.getFullYear(),mo:t.getMonth()+1,d:t.getDate()},d);
+  $('g_start').value=n.y+'-'+String(n.mo).padStart(2,'0');
+  $('g_note').textContent='返済日（毎月'+d+'日）と今日の日付から、次回の返済月 '+n.y+'年'+n.mo+'月にしました。';
+}
+for(const p of P){$(p+'_payDay').addEventListener('input',()=>startFromPayDay(p));$(p+'_mode').addEventListener('input',()=>startFromPayDay(p))}
+$('g_start').addEventListener('input',()=>$('g_note').textContent='');
+
+/* 年月の入力に対応していないブラウザ向け：融資日・最終回返済日は「2022-03」の形で入れる */
+document.querySelectorAll('input.ym').forEach(e=>{if(e.type!=='month')e.placeholder='例 '+e.placeholder});
 
 /* ローンBの開閉（最初は閉じておく） */
 function openB(on){$('b_body').hidden=!on;$('b_fold').hidden=on;$('b_fold').setAttribute('aria-expanded',on);if(on)$('b_name').focus({preventScroll:true});else $('b_fold').focus()}
