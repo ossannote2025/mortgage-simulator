@@ -70,6 +70,7 @@ function ui(){
   for(const p of P){
     const bank=isBank(p),K=bank?bankOf(p):null,ok=K&&K.ok,rule=$(p+'_rule').checked;
     $(p+'_mode').closest('.loan').dataset.mode=bank?'bank':'count';
+    $(p+'_mode').closest('.f').querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',b.dataset.mode===(bank?'bank':'count')));
     $(p+'_balL').textContent=bank?'残高':'今の残高';
     $(p+'_rateL').textContent=bank?'利率':'今の金利';
     $(p+'_payL').textContent=bank?'次回返済額（毎月）':'今の毎月返済額';
@@ -78,7 +79,7 @@ function ui(){
     $(p+'_monYM').textContent=n>0?'＝'+Math.floor(n/12)+'年'+(n%12)+'ヶ月':'';
     $(p+'_auto').textContent=num(p+'_pay')>0?'':'自動計算：'+fmt(R[p].pay0)+'円／月';
     const info=[];
-    if(bank&&!ok)info.push('<span class="err">'+K.errors.join('。')+'。</span>いまは「残りの返済回数で入力」の数字で計算しています。');
+    if(bank&&!ok)info.push('<span class="err">'+K.errors.join('。')+'。</span>いまは「残り回数で」の入力欄の数字で計算しています。');
     if(ok){
       const L=K.mon;
       info.push('残り <b>'+L+'回</b>（'+Math.floor(L/12)+'年'+(L%12)+'ヶ月）・最終回 '+K.last.y+'年'+K.last.mo+'月');
@@ -220,6 +221,12 @@ function startFromPayDay(p){
   $('g_start').value=n.y+'-'+String(n.mo).padStart(2,'0');
   $('g_note').textContent='返済日（毎月'+d+'日）と今日の日付から、次回の返済月 '+n.y+'年'+n.mo+'月にしました。';
 }
+/* 入力方法の切り替えボタン（値は隠した select に持たせて、保存・読み込みは従来どおり） */
+document.querySelectorAll('.seg').forEach(g=>g.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const sel=g.parentNode.querySelector('select');if(sel.value===b.dataset.mode)return;
+  sel.value=b.dataset.mode;sel.dispatchEvent(new Event('input',{bubbles:true}));
+}));
 for(const p of P){$(p+'_payDay').addEventListener('input',()=>startFromPayDay(p));$(p+'_mode').addEventListener('input',()=>startFromPayDay(p))}
 $('g_start').addEventListener('input',()=>$('g_note').textContent='');
 
