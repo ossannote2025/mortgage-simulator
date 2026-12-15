@@ -10,10 +10,26 @@ const F=['name','bal','mon','rate','pay','rule','rev','ppAmt','ppAt','ppType'];
 const G=['g_start','s_start','s_step','s_years','r_loan','r_sc','r_text'];
 const KEY='mtgsim-v1';
 let view='all';
-const defaults={};
-[...P.flatMap(p=>F.map(f=>p+'_'+f)),...G].forEach(id=>{const e=$(id);defaults[id]=e.type==='checkbox'?e.checked:e.value});
 
-function num(id){const v=parseFloat($(id).value);return isFinite(v)?v:0}
+/* 金額欄（class="yen"）は画面では3桁カンマ付き。計算・保存にはカンマを外した値を使う */
+const half=t=>String(t).replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+const raw=e=>e.classList.contains('yen')?half(e.value).replace(/[,，\s]/g,''):e.value;
+const comma=t=>{const v=half(t).replace(/[,，\s]/g,'');return /^\d+(\.\d*)?$/.test(v)?v.replace(/^(\d+)/,d=>d.replace(/\B(?=(\d{3})+$)/g,',')):String(t)};
+function liveComma(e){
+  const pos=e.selectionStart??e.value.length;
+  const keep=half(e.value.slice(0,pos)).replace(/[^\d.]/g,'').length;
+  const out=comma(half(e.value).replace(/[^\d.]/g,''));
+  if(out===e.value)return;
+  e.value=out;
+  let i=0,k=0;while(i<out.length&&k<keep){if(/[\d.]/.test(out[i]))k++;i++}
+  try{e.setSelectionRange(i,i)}catch(_){}
+}
+document.querySelectorAll('input.yen').forEach(e=>{e.value=comma(e.value);e.addEventListener('input',()=>liveComma(e))});
+
+const defaults={};
+[...P.flatMap(p=>F.map(f=>p+'_'+f)),...G].forEach(id=>{const e=$(id);defaults[id]=e.type==='checkbox'?e.checked:raw(e)});
+
+function num(id){const v=parseFloat(raw($(id)));return isFinite(v)?v:0}
 function readLoan(p){return{name:$(p+'_name').value||p.toUpperCase(),bal:num(p+'_bal'),mon:Math.round(num(p+'_mon')),rate:num(p+'_rate'),pay:num(p+'_pay'),rule:$(p+'_rule').checked,rev:Math.max(1,Math.round(num(p+'_rev'))),ppAmt:num(p+'_ppAmt'),ppAt:Math.max(0,Math.round(num(p+'_ppAt'))),ppType:$(p+'_ppType').value}}
 function readSc(){return{start:Math.max(0,Math.round(num('s_start'))),step:num('s_step'),years:Math.max(0,num('s_years'))}}
 
@@ -30,7 +46,19 @@ function run(){
   const a=sim(La,sc),b=sim(Lb,sc),a0=sim(La,flat),b0=sim(Lb,flat);
   R={a,b,all:combine(a,b),base:{a:a0,b:b0,all:combine(a0,b0)},names:{a:La.name,b:Lb.name}};
   $('r_loan').options[0].textContent=La.name;$('r_loan').options[1].textContent=Lb.name;
-  save();render();recon();
+  save();ui();render();recon();
+}
+
+/* 入力欄まわりの表示（年月・自動計算の返済額・見直し欄の表示切り替え・開始月） */
+function ui(){
+  for(const p of P){
+    const n=Math.round(num(p+'_mon'));
+    $(p+'_monYM').textContent=n>0?'＝'+Math.floor(n/12)+'年'+(n%12)+'ヶ月':'';
+    $(p+'_auto').textContent=num(p+'_pay')>0?'':'自動計算：'+fmt(R[p].pay0)+'円／月';
+    $(p+'_revRow').hidden=!$(p+'_rule').checked;
+  }
+  $('b_foldName').textContent=R.names.b;
+  $('g_txt').textContent=label(0)+' ▾';
 }
 
 function render(){
@@ -94,7 +122,7 @@ function recon(){
   if(!act.length){$('r_find').innerHTML='';$('r_tbody').innerHTML='';$('r_tblwrap').hidden=true;return}
   const {rows:out,summary:S}=reconcile(L,sc,act);
   const F=[];const add=(title,body,hot)=>F.push(`<li class="${hot?'hot':''}"><b>${title}</b>${body}</li>`);
-  if(S.out)add(S.out+'か月分がシミュレータの計算期間外です','「次回の返済月」（いまは'+label(0)+'）と、予定表の年月を確認してください。',true);
+  if(S.out)add(S.out+'か月分がシミュレータの計算期間外です','「計算の開始月」（いまは'+label(0)+'）と、予定表の年月を確認してください。',true);
   if(S.inRange&&S.ok===S.inRange)add('すべて一致しました',S.ok+'か月分の返済額・元本・利息・残高が、1円単位でシミュレータと同じです。');
   if(S.rate)add('金利が違います','予定表から逆算した金利は '+S.rates.map(r=>r+'%').join('・')+' で、シミュレータの金利と違います。「今の金利」'+(useSc?'や金利シナリオ':'')+'を確認してください。',true);
   if(S.shift){
@@ -136,8 +164,8 @@ function drawChart(){
 }
 const ro=new ResizeObserver(drawChart);ro.observe(svg);
 
-function collect(){const o={};Object.keys(defaults).forEach(id=>{const e=$(id);o[id]=e.type==='checkbox'?e.checked:e.value});return o}
-function apply(o){Object.keys(defaults).forEach(id=>{if(!(id in o))return;const e=$(id);if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id]})}
+function collect(){const o={};Object.keys(defaults).forEach(id=>{const e=$(id);o[id]=e.type==='checkbox'?e.checked:raw(e)});return o}
+function apply(o){Object.keys(defaults).forEach(id=>{if(!(id in o))return;const e=$(id);if(e.type==='checkbox')e.checked=!!o[id];else e.value=e.classList.contains('yen')?comma(o[id]??''):o[id]})}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(collect()))}catch(e){}}
 try{const s=localStorage.getItem(KEY);if(s)apply(JSON.parse(s))}catch(e){}
 
@@ -149,5 +177,19 @@ $('monthly').addEventListener('change',()=>table(R[view]));
 $('copy').addEventListener('click',async()=>{const t=JSON.stringify(collect());$('json').value=t;try{await navigator.clipboard.writeText(t);$('copy').textContent='コピーしました'}catch(e){$('copy').textContent='下の欄からコピーしてください'}setTimeout(()=>$('copy').textContent='設定をコピー',2000)});
 $('load').addEventListener('click',()=>{try{apply(JSON.parse($('json').value));markPreset();run();$('load').textContent='読み込みました'}catch(e){$('load').textContent='読み込めませんでした'}setTimeout(()=>$('load').textContent='貼り付けた設定を読み込む',2000)});
 $('reset').addEventListener('click',()=>{apply(defaults);markPreset();run()});
+
+/* ローンBの開閉（最初は閉じておく） */
+function openB(on){$('b_body').hidden=!on;$('b_fold').hidden=on;$('b_fold').setAttribute('aria-expanded',on);if(on)$('b_name').focus({preventScroll:true});else $('b_fold').focus()}
+$('b_fold').addEventListener('click',()=>openB(true));
+$('b_close').addEventListener('click',()=>openB(false));
+
+/* 開始月：年月の入力に対応していないブラウザでは、そのまま入力欄を見せる */
+const gs=$('g_start');
+if(gs.type!=='month')gs.closest('.mpick').classList.add('nomonth');
+else gs.addEventListener('click',()=>{try{gs.showPicker()}catch(_){}});
+
+/* 欄の余白や単位をタップしても入力できるように */
+document.addEventListener('click',e=>{const b=e.target.closest('.box');if(b&&!e.target.closest('input,select'))b.querySelector('input,select')?.focus()});
+
 markPreset();run();
 }
