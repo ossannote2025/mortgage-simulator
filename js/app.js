@@ -24,7 +24,12 @@ function liveComma(e){
   let i=0,k=0;while(i<out.length&&k<keep){if(/[\d.]/.test(out[i]))k++;i++}
   try{e.setSelectionRange(i,i)}catch(_){}
 }
-document.querySelectorAll('input.yen').forEach(e=>{e.value=comma(e.value);e.addEventListener('input',()=>liveComma(e))});
+/* 日本語入力（IME）で変換中にカンマを入れると、確定時に数字が重複するので、確定してから整える */
+document.querySelectorAll('input.yen').forEach(e=>{
+  e.value=comma(e.value);
+  e.addEventListener('input',ev=>{if(!ev.isComposing)liveComma(e)});
+  e.addEventListener('compositionend',()=>{liveComma(e);e.dispatchEvent(new Event('input',{bubbles:true}))});
+});
 
 const defaults={};
 [...P.flatMap(p=>F.map(f=>p+'_'+f)),...G].forEach(id=>{const e=$(id);defaults[id]=e.type==='checkbox'?e.checked:raw(e)});
