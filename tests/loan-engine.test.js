@@ -186,3 +186,110 @@ test('答え合わせ：残高がつながらない行と計算期間外の行',
   assert.equal(summary.out, 1);
   assert.equal(summary.gap, 1);
 });
+
+/* ---- ボーナス返済 ---- */
+test('ボーナス返済：残高を毎月分とボーナス分に分け、最終回で両方0になる', () => {
+  const r = sim({ ...base, bonus: 100000, bonusAt: 5 }, flat);
+  assert.equal(r.months, 240);
+  assert.equal(r.rows.at(-1).bal, 0);
+  assert.ok(r.bonusBal0 > 0 && r.bonusBal0 < base.bal);
+  const prin = r.rows.reduce((a, x) => a + x.prin, 0);
+  assert.equal(prin, base.bal);
+  // ボーナス月だけ返済額が増える
+  assert.equal(r.rows[5].bonus, 100000);
+  assert.equal(r.rows[5].pay, r.rows[4].pay + 100000);
+  assert.equal(r.rows[11].bonus, 100000);
+  assert.equal(r.rows[6].bonus, 0);
+  // 毎月分の返済額はボーナスなしより小さい
+  assert.ok(r.pay0 < sim(base, flat).pay0);
+});
+
+test('ボーナス返済：毎月の返済額を入れたときは、年金現価の比で残高を分ける', () => {
+  const pay = 65143, bonus = 100000;
+  const r = sim({ ...base, pay, bonus, bonusAt: 5 }, flat);
+  assert.equal(r.pay0, pay);
+  assert.equal(r.bonus0, bonus);
+  assert.equal(r.rows.at(-1).bal, 0);
+  assert.equal(r.lump, 0);
+});
+
+test('ボーナス返済：ボーナス分の利息は6か月分', () => {
+  const r = sim({ ...base, bonus: 100000, bonusAt: 0 }, flat);
+  const Bb = r.bonusBal0;
+  const monthlyInt = Math.floor((base.bal - Bb) * 0.875 / 1200);
+  assert.equal(r.rows[0].int, monthlyInt + Math.floor(Bb * 0.875 * 6 / 1200));
+});
+
+test('ボーナス返済：5年ルールではボーナス額も見直し月まで変わらず、上限1.25倍', () => {
+  const r = sim({ ...base, bonus: 100000, bonusAt: 0, rev: 30 }, { start: 0, step: 2, years: 3 });
+  const bs = r.rows.filter(x => x.bonus > 0 && x.m < 30).map(x => x.bonus);
+  assert.ok(bs.every(b => b === 100000));
+  const after = r.rows.find(x => x.m === 30).bonus;
+  assert.ok(after > 100000 && after <= 125000);
+});
+
+test('ボーナスなしの結果は従来どおり', () => {
+  const a = sim(base, flat), b = sim({ ...base, bonus: 0, bonusAt: 3 }, flat);
+  assert.deepEqual(a.rows.map(x => x.pay), b.rows.map(x => x.pay));
+  assert.equal(b.bonus0, 0);
+});
+
+test('2本の合算：最大の毎月返済額にボーナスを含めない', () => {
+  const a = sim({ ...base, bonus: 100000, bonusAt: 0 }, flat), b = sim(base, flat);
+  const c = combine(a, b);
+  assert.equal(c.bonus0, 100000);
+  assert.equal(c.maxPay, a.pay0 + b.pay0);
+});
+
+/* ---- マイページの項目から ---- */
+const { parseYM, nextPayMonth, bonusOffset, fromBank } = require('../js/loan-engine.js');
+
+test('日付の読み取り', () => {
+  assert.deepEqual(parseYM('2022-03'), { y: 2022, mo: 3, d: null });
+  assert.deepEqual(parseYM('2022年3月25日'), { y: 2022, mo: 3, d: 25 });
+  assert.deepEqual(parseYM('２０２２／０３／２５'), { y: 2022, mo: 3, d: 25 });
+  assert.deepEqual(parseYM('R4.3.25'), { y: 2022, mo: 3, d: 25 });
+  assert.equal(parseYM(''), null);
+  assert.equal(parseYM('2022-13'), null);
+});
+
+test('次回の返済月：返済日を過ぎていれば翌月', () => {
+  assert.deepEqual(nextPayMonth({ y: 2026, mo: 12, d: 15 }, 27), { y: 2026, mo: 12 });
+  assert.deepEqual(nextPayMonth({ y: 2026, mo: 12, d: 27 }, 27), { y: 2026, mo: 12 });
+  assert.deepEqual(nextPayMonth({ y: 2026, mo: 12, d: 28 }, 27), { y: 2027, mo: 1 });
+  // 31日（月末）払いは、2月なら28日が返済日
+  assert.deepEqual(nextPayMonth({ y: 2027, mo: 2, d: 28 }, 31), { y: 2027, mo: 2 });
+});
+
+test('ボーナス月の位置', () => {
+  assert.equal(bonusOffset(1, 6), 5);   // 1月開始・6月と12月 → 6月が5か月目
+  assert.equal(bonusOffset(12, 6), 0);  // 12月開始 → すぐボーナス月
+  assert.equal(bonusOffset(8, 1), 5);   // 8月開始・1月と7月 → 1月が5か月目
+});
+
+test('融資日・最終回返済日から残り回数と次の返済額見直しを出す', () => {
+  const k = fromBank({ loanDate: '2011-12-20', lastDate: '2046-12-27', lend: 30000000, bal: 18000000 }, { y: 2027, mo: 1 });
+  assert.equal(k.ok, true);
+  assert.equal(k.total, 420);   // 2012年1月〜2046年12月
+  assert.equal(k.mon, 240);     // 2027年1月〜2046年12月
+  assert.equal(k.no, 181);      // 2027年1月は181回目
+  assert.equal(k.revNo, 241);   // 241回目から新しい返済額
+  assert.equal(k.rev, 60);
+  assert.deepEqual(k.revYM, { y: 2032, mo: 1 });
+  assert.equal(k.paid, 12000000);
+});
+
+test('見直し月の直前・直後', () => {
+  // 2022年3月融資 → 初回2022年4月、61回目は2027年4月
+  const a = fromBank({ loanDate: '2022-03-15', lastDate: '2057-03' }, { y: 2027, mo: 3 });
+  assert.equal(a.rev, 1);
+  const b = fromBank({ loanDate: '2022-03-15', lastDate: '2057-03' }, { y: 2027, mo: 4 });
+  assert.equal(b.rev, 60); // 開始月の返済額はもう新しい額（マイページの次回返済額）
+  assert.equal(b.mon, 360);
+});
+
+test('マイページの項目が足りない・矛盾するときはエラー', () => {
+  assert.equal(fromBank({ loanDate: '', lastDate: '2057-03' }, { y: 2027, mo: 1 }).ok, false);
+  assert.equal(fromBank({ loanDate: '2022-03', lastDate: '2026-03' }, { y: 2027, mo: 1 }).ok, false);
+  assert.equal(fromBank({ loanDate: '2028-03', lastDate: '2057-03' }, { y: 2027, mo: 1 }).ok, false);
+});
